@@ -5,7 +5,6 @@ from collections.abc import Callable
 from typing import cast
 
 import click
-import httpx
 
 from contentful_devto.config import Config, ConfigError, load_config
 from contentful_devto.contentful import ContentfulClient, eligible_authors, posts_for_author
@@ -24,13 +23,12 @@ def main(article_input: str | None) -> None:
         click.secho("Contentful → DEV", fg="bright_cyan", bold=True)
         click.secho("Find a published article and create a reviewable DEV draft.\n", fg="bright_white")
         config = load_config()
-        with httpx.Client(timeout=30) as http_client:
-            contentful = ContentfulClient(config, http_client)
-            selected_post = _find_post(contentful, config, article_input)
-            detailed_post = (
-                selected_post if selected_post.body_markdown else contentful.get_published_post(selected_post.slug)
-            )
-            _repost(detailed_post, config, DevtoClient(config, http_client), webbrowser.open)
+        contentful = ContentfulClient(config)
+        selected_post = _find_post(contentful, config, article_input)
+        detailed_post = (
+            selected_post if selected_post.body_markdown else contentful.get_published_post(selected_post.slug)
+        )
+        _repost(detailed_post, config, DevtoClient(config), webbrowser.open)
     except (ConfigError, CrosspostError, ValueError) as error:
         raise click.ClickException(str(error)) from error
 

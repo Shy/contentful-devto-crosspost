@@ -22,7 +22,7 @@ def test_slug_from_input_accepts_a_bare_slug() -> None:
 
 def test_fuzzy_authors_handles_typos_and_limits_results() -> None:
     """Fuzzy author search tolerates typos without silently selecting."""
-    authors = [Author(id="mason", name="Mason Egger")]
+    authors = [Author(id="mason", name="Mason Egger", slug="mason-egger")]
 
     matches = fuzzy_authors("masn eger", authors)
 

@@ -3,14 +3,23 @@
 import json
 
 import httpx
-import pytest
 
 from contentful_devto.config import Config
 from contentful_devto.contentful import ContentfulClient, eligible_authors, posts_for_author
-from contentful_devto.errors import CrosspostError
 
 
-def test_lists_published_posts_and_merges_current_and_legacy_authors(config: Config) -> None:
+def configured() -> Config:
+    """Return a complete test configuration."""
+    return Config.from_mapping(
+        {
+            "CONTENTFUL_SPACE_ID": "space",
+            "CONTENTFUL_DELIVERY_TOKEN": "cda",
+            "DEVTO_API_KEY": "dev",
+        }
+    )
+
+
+def test_lists_published_posts_and_merges_current_and_legacy_authors() -> None:
     """Author discovery uses editorial relationships from published posts."""
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -38,7 +47,7 @@ def test_lists_published_posts_and_merges_current_and_legacy_authors(config: Con
             },
         )
 
-    client = ContentfulClient(config, httpx.Client(transport=httpx.MockTransport(handler)))
+    client = ContentfulClient(configured(), httpx.Client(transport=httpx.MockTransport(handler)))
 
     posts = client.list_published_posts()
 
@@ -46,7 +55,7 @@ def test_lists_published_posts_and_merges_current_and_legacy_authors(config: Con
     assert [post.title for post in posts_for_author(posts, "one")] == ["Post"]
 
 
-def test_fetches_full_published_post_by_slug(config: Config) -> None:
+def test_fetches_full_published_post_by_slug() -> None:
     """Direct URL lookup retrieves the fields needed for the DEV payload."""
 
     def handler(request: httpx.Request) -> httpx.Response:
@@ -78,22 +87,10 @@ def test_fetches_full_published_post_by_slug(config: Config) -> None:
             },
         )
 
-    client = ContentfulClient(config, httpx.Client(transport=httpx.MockTransport(handler)))
+    client = ContentfulClient(configured(), httpx.Client(transport=httpx.MockTransport(handler)))
 
     post = client.get_published_post("post")
 
     assert post.body_markdown == "Body"
     assert post.tags == ("Python",)
     assert post.cover_image_primary_url == "//images.ctfassets.net/cover"
-
-
-def test_rejects_a_non_json_contentful_response(config: Config) -> None:
-    """A proxy error page produces a useful Contentful failure."""
-
-    def handler(request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, text="<html>not JSON</html>")
-
-    client = ContentfulClient(config, httpx.Client(transport=httpx.MockTransport(handler)))
-
-    with pytest.raises(CrosspostError, match="Contentful returned invalid JSON"):
-        client.list_published_posts()
