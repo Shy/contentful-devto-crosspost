@@ -41,6 +41,65 @@ def test_rejects_an_incomplete_dev_user_response(config: Config) -> None:
     assert len(requests) == 1
 
 
+def test_retries_a_short_dev_rate_limit(config: Config) -> None:
+    """A short DEV rate limit is retried using the server-provided delay."""
+    requests: list[httpx.Request] = []
+    delays: list[float] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        if len(requests) == 1:
+            return httpx.Response(429, headers={"retry-after": "1"}, json={"error": "Retry later"})
+        if request.url.path == "/api/users/me":
+            return httpx.Response(200, json={"id": 42, "username": "mason"})
+        return httpx.Response(200, json=[{"id": 42, "username": "mason"}])
+
+    client = DevtoClient(
+        config,
+        httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=delays.append,
+    )
+
+    assert client.verify_user_and_membership().username == "mason"
+    assert delays == [1.0]
+    assert len(requests) == 3
+
+
+def test_reports_repeated_dev_rate_limits(config: Config) -> None:
+    """Repeated throttling stops after bounded retries with a clear instruction."""
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(429, headers={"retry-after": "1"}, json={"error": "Retry later"})
+
+    client = DevtoClient(
+        config,
+        httpx.Client(transport=httpx.MockTransport(handler)),
+        sleep=lambda _seconds: None,
+    )
+
+    with pytest.raises(CrosspostError, match="DEV rate limit reached after 3 attempts. Wait 1 second"):
+        client.verify_user_and_membership()
+
+    assert len(requests) == 3
+
+
+def test_duplicate_lookup_uses_rate_limit_safe_page_sizes(config: Config) -> None:
+    """Duplicate checks stay below DEV's page-size throttling threshold."""
+    requests: list[httpx.Request] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        requests.append(request)
+        return httpx.Response(200, json=[])
+
+    client = DevtoClient(config, httpx.Client(transport=httpx.MockTransport(handler)))
+
+    assert client.find_duplicate("https://temporal.io/blog/not-on-dev") is None
+    assert len(requests) == 2
+    assert all(request.url.params["per_page"] == "30" for request in requests)
+
+
 def test_create_draft_enforces_unpublished_and_organization(config: Config) -> None:
     """Callers cannot accidentally publish or target a different organization."""
 

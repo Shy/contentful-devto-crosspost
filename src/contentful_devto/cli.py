@@ -9,6 +9,7 @@ import httpx
 
 from contentful_devto.config import Config, ConfigError, load_config
 from contentful_devto.contentful import ContentfulClient, eligible_authors, posts_for_author
+from contentful_devto.curl_http import CurlHttpClient
 from contentful_devto.devto import DevtoClient
 from contentful_devto.errors import CrosspostError
 from contentful_devto.models import Author, BlogPost
@@ -30,7 +31,7 @@ def main(article_input: str | None) -> None:
             detailed_post = (
                 selected_post if selected_post.body_markdown else contentful.get_published_post(selected_post.slug)
             )
-            _repost(detailed_post, config, DevtoClient(config, http_client), webbrowser.open)
+            _repost(detailed_post, config, DevtoClient(config, CurlHttpClient()), webbrowser.open)
     except (ConfigError, CrosspostError, ValueError) as error:
         raise click.ClickException(str(error)) from error
 

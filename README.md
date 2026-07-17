@@ -21,6 +21,7 @@ The local CLI lives on `main`. The former Contentful sidebar application is pres
 ## Requirements
 
 - [uv](https://docs.astral.sh/uv/)
+- `curl` (included with macOS and current Windows releases)
 - Python 3.12 or newer (managed automatically by `uv` when needed)
 - A Contentful Content Delivery API key for the target space
 - A DEV API key for an account that belongs to the Temporal DEV organization
