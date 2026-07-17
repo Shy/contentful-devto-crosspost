@@ -2,7 +2,7 @@
 
 A small local CLI for finding published Contentful blog posts and creating drafts under the Temporal organization on DEV.
 
-The former Contentful sidebar application is preserved on the `contentful` branch. The `click` branch is the local CLI.
+The local CLI lives on `main`. The former Contentful sidebar application is preserved on the `contentful` branch.
 
 ## What it does
 
