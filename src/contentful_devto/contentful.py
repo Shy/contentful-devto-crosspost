@@ -2,24 +2,30 @@
 
 import re
 from collections.abc import Iterator
-from typing import cast
 
 import httpx
 
 from contentful_devto.config import Config
 from contentful_devto.errors import CrosspostError
+from contentful_devto.json_values import (
+    JsonValue,
+    as_integer,
+    as_list,
+    as_optional_string,
+    as_record,
+    as_string,
+    response_json,
+)
 from contentful_devto.models import Author, BlogPost
 
-type JsonValue = None | bool | int | float | str | list[JsonValue] | dict[str, JsonValue]
 PAGE_SIZE = 100
 
 SUMMARY_FIELDS = """
-  sys { id }
   title
   slug
   publishDate
-  authorsCollection(limit: 20) { items { sys { id } name slug } }
-  person { sys { id } name slug }
+  authorsCollection(limit: 20) { items { sys { id } name } }
+  person { sys { id } name }
 """
 
 DETAIL_FIELDS = f"""
@@ -36,14 +42,14 @@ DETAIL_FIELDS = f"""
 class ContentfulClient:
     """A synchronous Contentful GraphQL delivery client."""
 
-    def __init__(self, config: Config, client: httpx.Client | None = None) -> None:
+    def __init__(self, config: Config, client: httpx.Client) -> None:
         """Initialize the client.
 
         :param config: Validated application configuration.
-        :param client: Optional HTTP client for tests or connection reuse.
+        :param client: Shared HTTP client owned by the caller.
         """
         self._config = config
-        self._client = client or httpx.Client(timeout=30)
+        self._client = client
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", config.contentful_content_type_id):
             raise CrosspostError("CONTENTFUL_CONTENT_TYPE_ID is not a valid Contentful GraphQL field name.")
         self._collection = f"{config.contentful_content_type_id}Collection"
@@ -65,11 +71,11 @@ class ContentfulClient:
               }}
             """
             data = self._query(query, {"skip": skip, "limit": PAGE_SIZE})
-            result = _record(_record(data.get("data")).get("result"))
-            items = _list(result.get("items"))
+            result = as_record(as_record(data.get("data")).get("result"))
+            items = as_list(result.get("items"))
             posts.extend(_parse_post(item, detailed=False) for item in items)
             skip += len(items)
-            total = _integer(result.get("total"))
+            total = as_integer(result.get("total"))
             if not items or skip >= total:
                 break
         return posts
@@ -89,8 +95,8 @@ class ContentfulClient:
           }}
         """
         data = self._query(query, {"slug": slug})
-        result = _record(_record(data.get("data")).get("result"))
-        items = _list(result.get("items"))
+        result = as_record(as_record(data.get("data")).get("result"))
+        items = as_list(result.get("items"))
         if not items:
             raise CrosspostError(f'No published Contentful post found for slug "{slug}".')
         return _parse_post(items[0], detailed=True)
@@ -111,11 +117,13 @@ class ContentfulClient:
             raise CrosspostError(f"Contentful returned HTTP {error.response.status_code}.") from error
         except httpx.HTTPError as error:
             raise CrosspostError(f"Could not reach Contentful: {error}") from error
-        payload = cast(JsonValue, response.json())
-        root = _record(payload)
-        errors = _list(root.get("errors"))
+        payload = response_json(response)
+        if not isinstance(payload, dict):
+            raise CrosspostError("Contentful returned invalid JSON.")
+        root = as_record(payload)
+        errors = as_list(root.get("errors"))
         if errors:
-            messages = [str(_record(item).get("message") or "Unknown GraphQL error") for item in errors]
+            messages = [str(as_record(item).get("message") or "Unknown GraphQL error") for item in errors]
             raise CrosspostError(f"Contentful query failed: {'; '.join(messages)}")
         return root
 
@@ -145,19 +153,17 @@ def posts_for_author(posts: list[BlogPost], author_id: str) -> list[BlogPost]:
 
 
 def _parse_post(value: JsonValue, *, detailed: bool) -> BlogPost:
-    item = _record(value)
-    sys = _record(item.get("sys"))
+    item = as_record(value)
     authors = tuple(_authors(item))
     return BlogPost(
-        id=_string(sys.get("id")),
-        title=_string(item.get("title")),
-        slug=_string(item.get("slug")),
-        publish_date=_string(item.get("publishDate")),
+        title=as_string(item.get("title")),
+        slug=as_string(item.get("slug")),
+        publish_date=as_string(item.get("publishDate")),
         authors=authors,
-        body_markdown=_string(item.get("content")) if detailed else "",
-        description=_optional_string(item.get("metaDescription")),
-        tags=tuple(_string(tag) for tag in _list(item.get("tags")) if _string(tag)),
-        category=_optional_string(item.get("category")),
+        body_markdown=as_string(item.get("content")) if detailed else "",
+        description=as_optional_string(item.get("metaDescription")),
+        tags=tuple(as_string(tag) for tag in as_list(item.get("tags")) if as_string(tag)),
+        category=as_optional_string(item.get("category")),
         cover_image_primary_url=_asset_url(item.get("socialCard")),
         cover_image_fallback_url=_asset_url(item.get("featureImage")),
     )
@@ -165,39 +171,16 @@ def _parse_post(value: JsonValue, *, detailed: bool) -> BlogPost:
 
 def _authors(item: dict[str, JsonValue]) -> Iterator[Author]:
     seen: set[str] = set()
-    collection = _record(item.get("authorsCollection"))
-    candidates = [*_list(collection.get("items")), item.get("person")]
+    collection = as_record(item.get("authorsCollection"))
+    candidates = [*as_list(collection.get("items")), item.get("person")]
     for candidate in candidates:
-        person = _record(candidate)
-        person_id = _string(_record(person.get("sys")).get("id"))
-        name = _string(person.get("name"))
+        person = as_record(candidate)
+        person_id = as_string(as_record(person.get("sys")).get("id"))
+        name = as_string(person.get("name"))
         if person_id and name and person_id not in seen:
             seen.add(person_id)
-            yield Author(id=person_id, name=name, slug=_string(person.get("slug")))
+            yield Author(id=person_id, name=name)
 
 
 def _asset_url(value: JsonValue) -> str | None:
-    return _optional_string(_record(value).get("url"))
-
-
-def _record(value: JsonValue | object) -> dict[str, JsonValue]:
-    if not isinstance(value, dict):
-        return {}
-    return {str(key): cast(JsonValue, item) for key, item in value.items()}
-
-
-def _list(value: JsonValue | object) -> list[JsonValue]:
-    return cast(list[JsonValue], value) if isinstance(value, list) else []
-
-
-def _string(value: JsonValue | object) -> str:
-    return value.strip() if isinstance(value, str) else ""
-
-
-def _optional_string(value: JsonValue | object) -> str | None:
-    result = _string(value)
-    return result or None
-
-
-def _integer(value: JsonValue | object) -> int:
-    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+    return as_optional_string(as_record(value).get("url"))
