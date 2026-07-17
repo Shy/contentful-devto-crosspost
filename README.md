@@ -1,154 +1,106 @@
-# Contentful To DEV Crosspost
+# Contentful to DEV CLI
 
-A Contentful sidebar app for creating DEV drafts from published Contentful entries.
+A small local CLI for finding published Contentful blog posts and creating drafts under the Temporal organization on DEV.
 
-The app was built for Temporal's blog workflow, but the content type, field mapping, canonical URL base, first tag, publish delay, and DEV organization target are installation parameters. A different Contentful space can use it without changing code as long as its content model can provide the required fields.
+The former Contentful sidebar application is preserved on the `contentful` branch. The `click` branch is the local CLI.
 
-## What It Does
+## What it does
 
-- Shows one primary sidebar action on a configured Contentful content type.
-- Requires the entry to be published and unchanged since publish.
-- Stores each editor's DEV API key in browser local storage when they opt in.
-- Creates DEV drafts only, never live posts.
-- Posts under a configured DEV organization when the user's DEV account has access.
-- Detects duplicates by canonical URL in the current user's DEV articles and published organization articles.
-- Generates DEV front matter, including `canonical_url`, tags, cover image, and a scheduled `date`.
-- Defaults date-only Contentful publish dates to 10:00 America/New_York, then converts to `YYYY-MM-DD HH:mm UTC`.
-- Normalizes Markdown for DEV, including protocol-relative Contentful image URLs, raw HTML `<img>` tags, and simple HTML callout tables.
+- Reads configuration only from `.env` and the process environment. It never prompts for missing credentials.
+- Queries published entries from Contentful's `master` environment by default.
+- Finds authors from the `BlogPost.authorsCollection` relationship and the legacy `BlogPost.person` relationship.
+- Includes only authors attached to at least one published post.
+- Supports fuzzy author-name search and lists that author's posts newest first.
+- Accepts a Temporal blog URL, path, or bare Contentful slug directly.
+- Verifies the DEV API key and Temporal organization membership.
+- Checks the user's DEV posts and published Temporal organization posts for duplicate canonical URLs.
+- Preserves the former extension's Markdown normalization, tags, cover image sizing, canonical URL, and seven-day schedule.
+- Shows a full summary and requires explicit approval before creating anything.
+- Always creates an unpublished DEV draft, then opens its edit page in the default browser.
 
-## Required Content Model Shape
+## Requirements
 
-The configured Contentful content type must provide these values:
-
-| App field | Expected value | Example Contentful field |
-| --- | --- | --- |
-| Title | Article title string | `title` |
-| Slug | URL path segment used with the canonical base URL | `slug` |
-| Body | Markdown body content | `content` |
-| Publish date | Date or datetime used for DEV scheduled date | `publishDate` |
-
-Optional mappings improve the DEV draft:
-
-| App field | Expected value | Example Contentful field |
-| --- | --- | --- |
-| Description | Short string for DEV description | `metaDescription` |
-| Tags | Array or comma-separated string | `tags` |
-| Category | String used as an additional tag candidate | `category` |
-| Primary cover image | Contentful asset reference or asset-like object | `socialCard` |
-| Fallback cover image | Contentful asset reference or asset-like object | `featureImage` |
-
-See [docs/configuration.md](docs/configuration.md) for the full mapping guide.
-
-## Architecture
-
-The production shape is:
-
-1. Contentful-hosted app frontend in the entry sidebar.
-2. Contentful App Action Function named `createDevtoDraft`.
-3. Per-user DEV API key sent only to the App Action Function for `verify`, `lookupDraft`, or `createDraft`.
-4. For lookup/create, the sidebar sends only the Contentful entry ID and locale. The Function fetches the entry with Contentful CMA, validates content type and publish state, builds the DEV payload, verifies the DEV key and organization membership, checks duplicates, enforces `published: false`, and creates the draft.
-
-Contentful Functions are available only on eligible Contentful plans. If Functions are unavailable, the backend logic in `functions/` can be adapted to a small hosted endpoint.
+- [uv](https://docs.astral.sh/uv/)
+- Python 3.12 or newer (managed automatically by `uv` when needed)
+- A Contentful Content Delivery API key for the target space
+- A DEV API key for an account that belongs to the Temporal DEV organization
 
 ## Setup
 
-```bash
-npm install
-npm run typecheck
-npm run build
-```
-
-Copy `.env.example` to `.env` only for local dry runs. Do not commit `.env`.
-
-## Install In Contentful
-
-Follow [docs/install-contentful.md](docs/install-contentful.md).
-
-The short version:
-
-1. Build with `npm run build`.
-2. Create a custom Contentful app with App Configuration and Entry Sidebar locations.
-3. Upload `dist/` with Contentful App Hosting.
-4. Create or update the `createDevtoDraft` App Action Function from `contentful-app-manifest.json`.
-5. Install the app into a test environment.
-6. Configure content type ID, field mappings, canonical base URL, and optional DEV organization.
-
-## Local Dry Run
-
-The included dry-run helper is useful for this repo's default `blogPost` GraphQL model. If your content model uses different GraphQL field names, either adapt `scripts/dev-payload.ts` or test through the installed Contentful app, which uses the configurable field mapping.
-
-Generate the DEV markdown for the most recent default-model `blogPost`:
+Copy the example configuration and fill in the three required values:
 
 ```bash
-npm run dev:payload
+cp .env.example .env
 ```
 
-Generate by slug:
+Required:
+
+```dotenv
+CONTENTFUL_SPACE_ID=your-space-id
+CONTENTFUL_DELIVERY_TOKEN=your-cda-key
+DEVTO_API_KEY=your-personal-dev-key
+```
+
+The CLI exits with an exact list of missing variables instead of prompting for credentials.
+
+## Run
+
+Start the guided flow:
 
 ```bash
-npm run dev:payload -- --slug my-post-slug
+uv run contentful-devto
 ```
 
-Generate by Contentful entry ID:
+The CLI asks whether to search by author or paste a URL/slug. Author search accepts misspellings and always asks the user to choose from likely matches.
+
+Skip directly to an article:
 
 ```bash
-npm run dev:payload -- --entry ENTRY_ID
+uv run contentful-devto --url https://temporal.io/blog/my-post
 ```
 
-The script writes generated markdown to `tmp/{slug}.devto.md` and prints a payload summary.
+The `--url` value may also be a path or a bare slug. Query strings, fragments, the configured blog base URL, and surrounding slashes are removed automatically.
 
-## Default App Configuration
+## Configuration
 
-These defaults match Temporal's blog content model. Change them during Contentful app installation for other spaces.
+These values have Temporal defaults and can all be overridden in `.env`:
 
-```json
-{
-  "contentTypeId": "blogPost",
-  "siteBlogBaseUrl": "https://temporal.io/blog",
-  "devtoOrgUsername": "temporalio",
-  "devtoOrgId": "3146",
-  "forcedFirstTag": "temporal",
-  "publishDelayDays": 7,
-  "sidebarPosition": 2,
-  "appActionId": "createDevtoDraft",
-  "fieldMapping": {
-    "titleField": "title",
-    "slugField": "slug",
-    "bodyField": "content",
-    "publishDateField": "publishDate",
-    "descriptionField": "metaDescription",
-    "tagsField": "tags",
-    "categoryField": "category",
-    "coverImagePrimaryField": "socialCard",
-    "coverImageFallbackField": "featureImage"
-  }
-}
+```dotenv
+CONTENTFUL_ENVIRONMENT_ID=master
+CONTENTFUL_CONTENT_TYPE_ID=blogPost
+SITE_BLOG_BASE_URL=https://temporal.io/blog
+DEVTO_ORG_USERNAME=temporalio
+DEVTO_ORG_ID=3146
+DEVTO_FORCED_FIRST_TAG=temporal
+DEVTO_PUBLISH_DELAY_DAYS=7
 ```
 
-## DEV API Notes
+Real environment variables override matching values in `.env`.
 
-DEV/Forem article creation uses `POST /api/articles` with an `api-key` header. The Function sends:
+The configured content type must expose the current Temporal `blogPost` GraphQL fields: `title`, `slug`, `publishDate`, `content`, `metaDescription`, `tags`, `category`, `socialCard`, `featureImage`, `authorsCollection`, and the legacy `person` relationship.
 
-- `published: false`
-- `title`
-- `body_markdown`
-- `canonical_url`
-- `main_image`
-- `description`
-- comma-separated `tags`
-- `organization_id` when configured
+## Safety behavior
 
-The generated `body_markdown` includes DEV front matter for review in DEV's editor. The app relies on `canonical_url` for original-source attribution and does not add an "originally published" paragraph to the body.
+Before creating a draft, the CLI prints:
 
-## Scripts
+- title and authors
+- original Contentful publish date
+- canonical URL
+- authenticated DEV account and target organization
+- scheduled DEV date
+- normalized DEV tags
+- any Markdown conversion warnings
+
+Confirmation defaults to **No**. The outgoing request enforces `published: false` and the configured organization ID even if an internal caller supplies different values.
+
+## Development
 
 ```bash
-npm run dev
-npm run build
-npm run build:functions
-npm run typecheck
-npm run dev:payload
+uv sync
+just check
 ```
+
+`just check` runs Ruff linting and formatting verification, strict mypy, and pytest.
 
 ## License
 
