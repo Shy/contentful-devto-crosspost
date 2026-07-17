@@ -20,8 +20,8 @@ from contentful_devto.selection import fuzzy_authors, slug_from_input
 def main(article_input: str | None) -> None:
     """Find a published Contentful post and create a DEV draft."""
     try:
-        click.secho("Contentful → DEV", fg="cyan", bold=True)
-        click.secho("Find a published article and create a reviewable DEV draft.\n", dim=True)
+        click.secho("Contentful → DEV", fg="bright_cyan", bold=True)
+        click.secho("Find a published article and create a reviewable DEV draft.\n", fg="bright_white")
         config = load_config()
         contentful = ContentfulClient(config)
         selected_post = _find_post(contentful, config, article_input)
@@ -45,13 +45,13 @@ def _find_post(contentful: ContentfulClient, config: Config, article_input: str 
 
 
 def _prompt_discovery_mode() -> str:
-    click.secho("How do you want to find the article?", fg="cyan", bold=True)
-    click.echo(f"  {click.style('1.', fg='green', bold=True)} Search by author")
-    click.echo(f"  {click.style('2.', fg='yellow', bold=True)} Paste an article link or slug")
+    click.secho("How do you want to find the article?", fg="bright_cyan", bold=True)
+    click.echo(f"  {click.style('1.', fg='bright_green', bold=True)} Search by author")
+    click.echo(f"  {click.style('2.', fg='bright_yellow', bold=True)} Paste an article link or slug")
     return cast(
         str,
         click.prompt(
-            click.style("\nChoice", fg="cyan", bold=True),
+            click.style("\nChoice", fg="bright_cyan", bold=True),
             type=click.Choice(("1", "2")),
             show_choices=False,
         ),
@@ -59,7 +59,7 @@ def _prompt_discovery_mode() -> str:
 
 
 def _select_by_author(contentful: ContentfulClient) -> BlogPost:
-    click.secho("Loading published posts and authors...", fg="cyan", dim=True)
+    click.secho("Loading published posts and authors...", fg="bright_cyan")
     posts = contentful.list_published_posts()
     authors = eligible_authors(posts)
     if not authors:
@@ -67,12 +67,12 @@ def _select_by_author(contentful: ContentfulClient) -> BlogPost:
 
     selected_author = _prompt_for_author(authors)
     matching_posts = posts_for_author(posts, selected_author.id)
-    click.secho(f"\nPublished posts by {selected_author.name}", fg="cyan", bold=True)
+    click.secho(f"\nPublished posts by {selected_author.name}", fg="bright_cyan", bold=True)
     for position, post in enumerate(matching_posts, start=1):
         date = post.publish_date[:10] if post.publish_date else "unknown date"
         click.echo(
-            f"  {click.style(f'{position}.', fg='green', bold=True)} {post.title} "
-            f"{click.style(f'({date})', fg='bright_black')}"
+            f"  {click.style(f'{position}.', fg='bright_green', bold=True)} {post.title} "
+            f"{click.style(f'({date})', fg='bright_white')}"
         )
     selected_position = cast(
         int,
@@ -89,11 +89,11 @@ def _prompt_for_author(authors: list[Author]) -> Author:
         query = click.prompt("Author name", type=str)
         matches = fuzzy_authors(query, authors)
         if not matches:
-            click.secho("No likely author found. Try a different spelling.", fg="yellow", err=True)
+            click.secho("No likely author found. Try a different spelling.", fg="bright_yellow", err=True)
             continue
-        click.secho("\nMatching authors", fg="cyan", bold=True)
+        click.secho("\nMatching authors", fg="bright_cyan", bold=True)
         for position, match in enumerate(matches, start=1):
-            click.echo(f"  {click.style(f'{position}.', fg='green', bold=True)} {match.author.name}")
+            click.echo(f"  {click.style(f'{position}.', fg='bright_green', bold=True)} {match.author.name}")
         selected_position = cast(
             int,
             click.prompt(
@@ -110,37 +110,37 @@ def _repost(
     devto: DevtoClient,
     open_browser: Callable[[str], bool],
 ) -> None:
-    click.secho("\nVerifying DEV account and checking for duplicates...", fg="cyan", dim=True)
+    click.secho("\nVerifying DEV account and checking for duplicates...", fg="bright_cyan", bold=True)
     user = devto.verify_user_and_membership()
     result = build_payload(post, config)
     duplicate = devto.find_duplicate(result.canonical_url)
     if duplicate:
-        click.secho("An article with this canonical URL already exists.", fg="yellow", bold=True)
-        click.secho(duplicate.open_url, fg="cyan", underline=True)
+        click.secho("An article with this canonical URL already exists.", fg="bright_yellow", bold=True)
+        click.secho(duplicate.open_url, fg="bright_cyan", bold=True, underline=True)
         open_browser(duplicate.open_url)
         return
 
     _print_approval(post, result, config, user.username)
     confirmation = click.style(
         f"Create this DEV draft under @{config.devto_org_username}?",
-        fg="green",
+        fg="bright_green",
         bold=True,
     )
     if not click.confirm(confirmation, default=False):
-        click.secho("Cancelled. No DEV draft was created.", fg="yellow")
+        click.secho("Cancelled. No DEV draft was created.", fg="bright_yellow")
         return
 
     article = devto.create_draft(dict(result.payload))
     edit_url = article.edit_url
-    click.secho("✓ Draft created", fg="green", bold=True)
-    click.secho(edit_url, fg="cyan", underline=True)
+    click.secho("✓ Draft created", fg="bright_green", bold=True)
+    click.secho(edit_url, fg="bright_cyan", bold=True, underline=True)
     if not open_browser(edit_url):
-        click.secho("The browser did not open automatically. Use the URL above.", fg="yellow")
+        click.secho("The browser did not open automatically. Use the URL above.", fg="bright_yellow")
 
 
 def _print_approval(post: BlogPost, result: PayloadResult, config: Config, username: str) -> None:
     authors = ", ".join(author.name for author in post.authors) or "Unknown"
-    click.secho("\nDraft summary", fg="magenta", bold=True)
+    click.secho("\nDraft summary", fg="bright_magenta", bold=True)
     _summary_line("Title", post.title)
     _summary_line("Authors", authors)
     _summary_line("Original publish date", post.publish_date)
@@ -150,11 +150,11 @@ def _print_approval(post: BlogPost, result: PayloadResult, config: Config, usern
     _summary_line("Scheduled DEV date", result.scheduled_date)
     _summary_line("Tags", ", ".join(result.tags))
     for warning in result.warnings:
-        click.secho(f"  ⚠ Warning: {warning}", fg="yellow", err=True)
+        click.secho(f"  ⚠ Warning: {warning}", fg="bright_yellow", bold=True, err=True)
 
 
 def _summary_line(label: str, value: str) -> None:
-    click.echo(f"  {click.style(f'{label}:', fg='bright_black')} {value}")
+    click.echo(f"  {click.style(f'{label}:', fg='bright_white', bold=True)} {value}")
 
 
 if __name__ == "__main__":

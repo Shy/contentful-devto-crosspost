@@ -75,7 +75,8 @@ def test_discovery_menu_is_multiline_and_colored() -> None:
     assert "1. Search by author" in plain_output
     assert "2. Paste an article link or slug" in plain_output
     assert plain_output.index("2. Paste an article link or slug") < plain_output.index("Choice")
-    assert "\x1b[" in result.output
+    assert "\x1b[96m" in result.output
+    assert "\x1b[2m" not in result.output
     assert "selected=1" in plain_output
 
 
